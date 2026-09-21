@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Paper Radar</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Search new preprints and papers across the life sciences.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#16211f">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Paper Radar">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+
+<style>
+  :root {
+    --ink: #16211f;
+    --ink-soft: #55625e;
+    --paper: #f4f6f2;
+    --rule: #d5dad1;
+    --accent: #2f6f5e;
+    --flag: #7a5230;
+    --serif: "Newsreader", Georgia, "Times New Roman", serif;
+    --sans: "Inter", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font-family: var(--sans); font-size: 15px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 22px 80px; }
+
+  .masthead {
+    display: flex; justify-content: space-between; align-items: baseline;
+    gap: 16px; flex-wrap: wrap; border-bottom: 2px solid var(--ink); padding-bottom: 10px;
+  }
+  .masthead h1 { font-family: var(--serif); font-weight: 600; font-size: 30px; letter-spacing: -0.015em; margin: 0; }
+  .tabs { display: flex; gap: 4px; }
+  .tab {
+    font-family: var(--sans); font-size: 13px; font-weight: 500; color: var(--ink-soft);
+    background: none; border: 0; border-bottom: 2px solid transparent;
+    margin-bottom: -12px; padding: 6px 10px 10px; cursor: pointer;
+  }
+  .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .tab:hover { color: var(--ink); }
+
+  .searchbar { display: flex; gap: 8px; margin: 22px 0 26px; }
+  .searchbar input {
+    flex: 1; font-family: var(--serif); font-size: 21px; color: var(--ink);
+    background: #fff; border: 1px solid var(--rule); border-radius: 4px;
+    padding: 11px 14px; min-width: 0;
+  }
+  .searchbar input::placeholder { color: #9aa49f; }
+  .searchbar button {
+    font: inherit; font-size: 15px; font-weight: 500; background: var(--accent); color: #fff;
+    border: 0; border-radius: 4px; padding: 0 20px; cursor: pointer;
+  }
+  .searchbar button:hover { background: #24564a; }
+
+  .layout { display: grid; grid-template-columns: 200px 1fr; gap: 34px; align-items: start; }
+  .rail { position: sticky; top: 20px; }
+  .rail h2 { font-family: var(--sans); font-size: 12px; font-weight: 600; color: var(--ink-soft); margin: 0 0 8px; }
+  .rail section + section { margin-top: 22px; }
+
+  .list { display: flex; flex-direction: column; gap: 1px; }
+  .chip {
+    text-align: left; font: inherit; font-size: 14px; background: none; border: 0;
+    border-left: 2px solid transparent; padding: 4px 8px; color: var(--ink-soft);
+    cursor: pointer; border-radius: 0 3px 3px 0;
+  }
+  .chip:hover { color: var(--ink); background: rgba(47,111,94,.07); }
+  .chip[aria-pressed="true"] { color: var(--ink); border-left-color: var(--accent); font-weight: 500; }
+  .chip.recent { font-family: var(--serif); font-size: 15px; }
+
+  select { font: inherit; font-size: 14px; color: var(--ink); background: #fff; border: 1px solid var(--rule); border-radius: 3px; padding: 6px 8px; width: 100%; cursor: pointer; }
+  .selects { display: flex; flex-direction: column; gap: 8px; }
+  .selects label { font-size: 12px; color: var(--ink-soft); display: block; margin-bottom: 2px; }
+  .clear { font: inherit; font-size: 12px; background: none; border: 0; padding: 4px 8px; color: var(--ink-soft); cursor: pointer; text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .count {
+    font-size: 12px; color: var(--ink-soft); padding-bottom: 12px;
+    border-bottom: 1px solid var(--rule); margin-bottom: 18px;
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline;
+  }
+  .count b { color: var(--ink); font-weight: 600; }
+
+  .entry { border-top: 1px solid var(--rule); padding: 18px 0; }
+  .entry:first-of-type { border-top: 0; padding-top: 0; }
+  .meta { font-size: 12px; color: var(--ink-soft); display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 5px; }
+  .cited { color: var(--flag); font-weight: 500; }
+  .oa { color: var(--accent); font-weight: 500; }
+  .entry h3 {
+    font-family: var(--serif); font-weight: 500; font-size: 21px; line-height: 1.28;
+    letter-spacing: -0.01em; margin: 0 0 5px; max-width: 62ch;
+  }
+  .entry h3 a { color: inherit; text-decoration: none; box-shadow: inset 0 -1px 0 var(--rule); }
+  .entry h3 a:hover { box-shadow: inset 0 -2px 0 var(--accent); }
+  .authors { font-size: 13.5px; color: var(--ink-soft); max-width: 70ch; margin-bottom: 8px; }
+  .abstract { font-family: var(--serif); font-size: 16.5px; line-height: 1.6; max-width: 68ch; margin: 10px 0 0; display: none; }
+  .abstract.open { display: block; }
+  .actions { display: flex; gap: 16px; align-items: center; }
+  .link { font-family: inherit; font-size: 13px; font-weight: 500; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
+  .link:hover { text-decoration: underline; }
+  .link.saved { color: var(--ink-soft); }
+  .link.small { font-size: 12px; font-weight: 400; }
+  .more {
+    font: inherit; font-size: 14px; font-weight: 500; color: var(--accent);
+    background: none; border: 1px solid var(--rule); border-radius: 3px;
+    padding: 9px 18px; margin: 22px 0 0; cursor: pointer; width: 100%;
+  }
+  .more:hover { border-color: var(--accent); background: rgba(47,111,94,.06); }
+  .more[disabled] { color: var(--ink-soft); cursor: default; border-color: var(--rule); background: none; }
+
+  .note { font-family: var(--serif); font-size: 17px; color: var(--ink-soft); max-width: 55ch; padding: 10px 0 30px; }
+  .note b { font-weight: 600; color: var(--ink); }
+  .note code { font-family: ui-monospace, monospace; font-size: 14px; background: #e8ebe4; padding: 1px 5px; border-radius: 3px; }
+  .footer { border-top: 1px solid var(--rule); margin-top: 30px; padding-top: 12px; font-size: 12px; color: var(--ink-soft); }
+  .footer a { color: var(--ink-soft); }
+
+  @media (max-width: 760px) {
+    .wrap { padding: 20px 16px 60px; }
+    .layout { grid-template-columns: 1fr; gap: 22px; }
+    .rail { position: static; }
+    .list { flex-direction: row; flex-wrap: wrap; gap: 5px; }
+    .chip { border-left: 0; border: 1px solid var(--rule); border-radius: 999px; padding: 4px 11px; font-size: 13px; }
+    .chip[aria-pressed="true"] { border-color: var(--accent); background: rgba(47,111,94,.1); }
+    .chip.recent { font-size: 13px; font-family: var(--sans); }
+    .masthead h1 { font-size: 25px; }
+    .searchbar { margin-bottom: 20px; }
+    .searchbar input { font-size: 18px; padding: 10px 12px; }
+    .entry h3 { font-size: 19px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="masthead">
+    <h1>Paper Radar</h1>
+    <div class="tabs" role="tablist">
+      <button class="tab" id="tab-feed" role="tab" aria-selected="true">Search</button>
+      <button class="tab" id="tab-saved" role="tab" aria-selected="false">Reading list</button>
+    </div>
+  </div>
+
+  <div class="searchbar" id="searchbar">
+    <input type="search" id="q" placeholder="Search anything" aria-label="Search papers">
+    <button id="go">Search</button>
+  </div>
+
+  <div class="layout">
+    <aside class="rail" id="rail">
+      <section>
+        <h2>Browse a field</h2>
+        <div class="list" id="fields"></div>
+      </section>
+      <section id="recent-wrap" hidden>
+        <h2>Your recent searches</h2>
+        <div class="list" id="recents"></div>
+        <button class="clear" id="clear-recents">Clear</button>
+      </section>
+      <section>
+        <div class="selects">
+          <div>
+            <label for="days">Published within</label>
+            <select id="days">
+              <option value="7">the past week</option>
+              <option value="30" selected>the past month</option>
+              <option value="90">the past 3 months</option>
+              <option value="365">the past year</option>
+              <option value="3650">the past 10 years</option>
+            </select>
+          </div>
+          <div>
+            <label for="src">Source</label>
+            <select id="src">
+              <option value="PPR">preprints</option>
+              <option value="MED">peer-reviewed papers</option>
+              <option value="ALL" selected>preprints and papers</option>
+            </select>
+          </div>
+          <div>
+            <label for="sort">Order</label>
+            <select id="sort">
+              <option value="date" selected>newest first</option>
+              <option value="cited">most cited first</option>
+              <option value="relevance">best match</option>
+            </select>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <main id="results" aria-live="polite"></main>
+  </div>
+
+  <p class="footer">Live results from <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>, falling back to <a href="https://europepmc.org" target="_blank" rel="noopener">Europe PMC</a>. Both cover journals, PubMed, and bioRxiv/medRxiv preprints.</p>
+</div>
+
+<script>
+/* Optional: put your email here. OpenAlex gives faster, more reliable
+   service to requests that identify themselves. Leave "" to stay anonymous. */
+const MAILTO = "";
+
+/* Broad starting points. Edit freely.
+   q  = Europe PMC query syntax (supports AND / OR / quotes)
+   alt = plain words, used for OpenAlex */
+const FIELDS = [
+  { name: "Anything new in bio", q: 'biology OR genomics OR "cell biology" OR molecular', alt: "biology" },
+  { name: "Genetics & genomics",  q: 'genomics OR genetics OR "gene regulation"',          alt: "genomics genetics" },
+  { name: "Neuroscience",         q: 'neuroscience OR neural OR brain',                     alt: "neuroscience" },
+  { name: "Immunology",           q: 'immunology OR immune OR "T cell"',                    alt: "immunology" },
+  { name: "Cancer",               q: 'cancer OR tumour OR tumor OR oncology',               alt: "cancer" },
+  { name: "Microbiology",         q: 'microbiology OR bacteria OR microbiome OR virus',     alt: "microbiology" },
+  { name: "Ecology & evolution",  q: 'ecology OR evolution OR biodiversity',                alt: "ecology evolution" },
+  { name: "Methods & tools",      q: '(method OR algorithm OR toolkit OR benchmark) AND biology', alt: "computational method biology" }
+];
+
+let state = {
+  q: FIELDS[0].q, alt: FIELDS[0].alt,
+  typed: false,      // text came from the search box, so try to match a person
+  asText: false,     // user overrode the author match
+  days: 30, src: "ALL", sort: "date",
+  page: 1
+};
+let view = "feed", saved = [], recents = [], items = [], matchedAuthor = null;
+let authorIds = [], total = 0, lastBackend = "";
+const PER_PAGE = 50;
+
+const el = id => document.getElementById(id);
+const esc = s => (s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const today = () => new Date().toISOString().slice(0, 10);
+const sinceDate = days => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+const oaKey = () => MAILTO ? `&mailto=${encodeURIComponent(MAILTO)}` : "";
+
+/* ---------- storage: artifact sandbox, then browser, then memory ---------- */
+async function store(key, value) {
+  if (value === undefined) {
+    try { const r = await window.storage.get(key); if (r) return JSON.parse(r.value); } catch {}
+    try { const r = localStorage.getItem(key); if (r) return JSON.parse(r); } catch {}
+    return null;
+  }
+  try { await window.storage.set(key, JSON.stringify(value)); return; } catch {}
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+
+/* ---------- author resolution ----------
+   OpenAlex filters can't do substring matching on names, so a name search has
+   to happen in two steps, the way PubMed does it: find the person, then fetch
+   their works by ID. "Lemmon", "Alan Lemmon" and "Alan R Lemmon" all resolve. */
+function looksLikeName(term, displayName) {
+  const words = term.toLowerCase().split(/\s+/).filter(w => w.length > 1);
+  if (!words.length || words.length > 4) return false;
+  const name = (displayName || "").toLowerCase();
+  return words.every(w => name.includes(w));
+}
+
+async function resolveAuthors(term) {
+  try {
+    const res = await fetch(`https://api.openalex.org/authors?search=${encodeURIComponent(term)}&per_page=10${oaKey()}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.results || [])
+      .filter(a => a.works_count > 0 && looksLikeName(term, a.display_name))
+      .slice(0, 6);
+  } catch { return []; }
+}
+
+/* ---------- backend 1: OpenAlex ---------- */
+function unpackAbstract(inv) {
+  if (!inv) return "";
+  const words = [];
+  for (const [w, positions] of Object.entries(inv)) positions.forEach(i => { words[i] = w; });
+  return words.join(" ").trim();
+}
+
+function baseFilters() {
+  // Both ends of the date range are bounded. Without an upper bound, records
+  // carrying bogus future dates sort straight to the top of "newest first".
+  const f = [`from_publication_date:${sinceDate(state.days)}`, `to_publication_date:${today()}`];
+  if (state.src === "PPR") f.push("type:preprint");
+  else if (state.src === "MED") f.push("type:article");
+  else f.push("type:article|preprint");   // keeps out theses, datasets, repository deposits
+  return f;
+}
+
+async function openAlexWorks(extraFilter) {
+  const filters = baseFilters();
+  if (extraFilter) filters.push(extraFilter);
+  const sort = { date: "publication_date:desc", cited: "cited_by_count:desc", relevance: "" }[state.sort];
+
+  let url = "https://api.openalex.org/works?"
+          + (extraFilter ? "" : `search=${encodeURIComponent(state.alt)}&`)
+          + `filter=${encodeURIComponent(filters.join(","))}&per_page=${PER_PAGE}&page=${state.page}`;
+  if (sort) url += `&sort=${encodeURIComponent(sort)}`;
+  url += oaKey();
+
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("OpenAlex returned " + res.status);
+  const data = await res.json();
+  const total = data.meta?.count ?? 0;
+  const items = (data.results || []).map(w => ({
+    id: "OA:" + (w.id || "").split("/").pop(),
+    title: (w.display_name || "Untitled").replace(/\.$/, ""),
+    authors: (w.authorships || []).slice(0, 15).map(a => a.author?.display_name).filter(Boolean).join(", "),
+    venue: w.primary_location?.source?.display_name || (w.type === "preprint" ? "Preprint" : ""),
+    date: w.publication_date || String(w.publication_year || ""),
+    cited: w.cited_by_count || 0,
+    oa: !!w.open_access?.is_oa,
+    abstract: unpackAbstract(w.abstract_inverted_index),
+    url: w.doi || w.primary_location?.landing_page_url || w.id
+  }));
+  return { items, total };
+}
+
+async function fetchOpenAlex() {
+  if (state.page === 1) matchedAuthor = null;
+  if (state.typed && !state.asText) {
+    // On later pages, keep whichever interpretation page 1 settled on.
+    const authors = authorIds.length ? null : await resolveAuthors(state.alt);
+    if (authors && authors.length) {
+      authorIds = authors.map(a => (a.id || "").split("/").pop());
+      matchedAuthor = authors[0].display_name;
+    }
+    if (authorIds.length) {
+      const res = await openAlexWorks(`authorships.author.id:${authorIds.join("|")}`);
+      if (res.items.length || state.page > 1) return res;
+      authorIds = []; matchedAuthor = null;   // person exists but no papers in range
+    }
+  }
+  return openAlexWorks();
+}
+
+/* ---------- backend 2: Europe PMC ---------- */
+async function fetchEuropePMC() {
+  const plain = state.q.replace(/"/g, "").trim();
+  let q = (state.typed && !state.asText) ? `((${plain}) OR AUTH:"${plain}")` : `(${state.q})`;
+  q += ` AND FIRST_PDATE:[${sinceDate(state.days)} TO ${today()}]`;
+  if (state.src !== "ALL") q += ` AND SRC:${state.src}`;
+  const sort = { date: "P_PDATE_D desc", cited: "CITED desc", relevance: "" }[state.sort];
+
+  let url = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}`
+          + `&format=json&pageSize=${PER_PAGE}&page=${state.page}&resultType=core`;
+  if (sort) url += `&sort=${encodeURIComponent(sort)}`;
+
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Europe PMC returned " + res.status);
+  const data = await res.json();
+  const total = data.hitCount ?? 0;
+  const items = (data.resultList?.result || []).map(p => ({
+    id: (p.source || "") + ":" + (p.id || p.doi),
+    title: (p.title || "Untitled").replace(/\.$/, ""),
+    authors: p.authorString || "",
+    venue: p.journalInfo?.journal?.title || p.bookOrReportDetails?.publisher || (p.source === "PPR" ? "Preprint" : p.source),
+    date: p.firstPublicationDate || p.pubYear || "",
+    cited: p.citedByCount || 0,
+    oa: p.isOpenAccess === "Y",
+    abstract: p.abstractText ? p.abstractText.replace(/<[^>]+>/g, "") : "",
+    url: p.doi ? "https://doi.org/" + p.doi : `https://europepmc.org/article/${p.source}/${p.id}`
+  }));
+  return { items, total };
+}
+
+/* ---------- rendering ---------- */
+function entryHTML(p) {
+  const isSaved = saved.some(s => s.id === p.id);
+  const bits = [p.venue, p.date].filter(Boolean).map(esc);
+  if (p.cited > 0) bits.push(`<span class="cited">${p.cited} citation${p.cited === 1 ? "" : "s"}</span>`);
+  if (p.oa) bits.push('<span class="oa">open access</span>');
+  return `<article class="entry" data-id="${esc(p.id)}">
+    <div class="meta">${bits.map(b => `<span>${b}</span>`).join("")}</div>
+    <h3><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a></h3>
+    <div class="authors">${esc(p.authors)}</div>
+    <div class="actions">
+      ${p.abstract ? '<button class="link" data-act="abs">Read abstract</button>' : ""}
+      <button class="link ${isSaved ? "saved" : ""}" data-act="save">${isSaved ? "Remove from list" : "Save to list"}</button>
+    </div>
+    ${p.abstract ? `<p class="abstract">${esc(p.abstract)}</p>` : ""}
+  </article>`;
+}
+
+function countHTML(shown, source) {
+  const t = total.toLocaleString();
+  let line = total > shown
+    ? `<span><b>${t}</b> results · showing ${shown} · ${source}</span>`
+    : `<span>${shown} result${shown === 1 ? "" : "s"} · ${source}</span>`;
+  if (matchedAuthor) {
+    line += `<span>papers by <b>${esc(matchedAuthor)}</b></span>`
+          + '<button class="link small" data-act="astext">search as words instead</button>';
+  } else if (state.asText) {
+    line += '<button class="link small" data-act="asauthor">search as an author instead</button>';
+  }
+  return `<p class="count">${line}</p>`;
+}
+
+function moreHTML() {
+  return items.length < total
+    ? `<button class="more" data-act="more">Load 50 more (${(total - items.length).toLocaleString()} remaining)</button>`
+    : "";
+}
+
+async function runSearch({ append = false } = {}) {
+  if (append) {
+    const b = el("results").querySelector(".more");
+    if (b) { b.disabled = true; b.textContent = "Loading…"; }
+  } else {
+    state.page = 1;
+    authorIds = [];
+    el("results").innerHTML = '<p class="count">Searching…</p>';
+  }
+
+  let firstError = null;
+  for (const [name, fn] of [["OpenAlex", fetchOpenAlex], ["Europe PMC", fetchEuropePMC]]) {
+    try {
+      const res = await fn();
+      total = res.total;
+      lastBackend = name;
+      items = append ? items.concat(res.items) : res.items;
+      el("results").innerHTML = items.length
+        ? countHTML(items.length, name) + items.map(entryHTML).join("") + moreHTML()
+        : countHTML(0, name) + '<p class="note">Nothing indexed for that yet. Widen the time window, switch the source, or loosen the wording.</p>';
+      return;
+    } catch (e) {
+      firstError ||= e;
+    }
+  }
+
+  el("results").innerHTML = `<p class="note">Neither index could be reached from this page.
+    If you are viewing this file inside a preview or sandbox, outside requests are blocked there —
+    serve the folder with <code>python3 -m http.server 8000</code> and open
+    <code>localhost:8000</code> instead. Otherwise check your connection or any blocker extension.
+    <br><br>Details: ${esc(String(firstError?.message || firstError))}</p>`;
+}
+
+function renderRecents() {
+  el("recent-wrap").hidden = recents.length === 0;
+  el("recents").innerHTML = recents.map((r, i) => `<button class="chip recent" data-r="${i}">${esc(r)}</button>`).join("");
+}
+
+function renderSaved() {
+  items = saved;
+  el("results").innerHTML = saved.length
+    ? `<p class="count"><span>${saved.length} saved</span></p>` + saved.map(entryHTML).join("")
+    : '<p class="note">Save papers as you search and they wait for you here, <b>across sessions</b>.</p>';
+}
+
+function render() {
+  const feed = view === "feed";
+  el("rail").style.display = feed ? "" : "none";
+  el("searchbar").style.display = feed ? "" : "none";
+  feed ? runSearch() : renderSaved();
+}
+
+/* ---------- events ---------- */
+el("fields").innerHTML = FIELDS.map((f, i) =>
+  `<button class="chip" aria-pressed="${i === 0}" data-i="${i}">${f.name}</button>`).join("");
+
+el("fields").addEventListener("click", e => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  const i = +b.dataset.i;
+  state.q = FIELDS[i].q; state.alt = FIELDS[i].alt; state.typed = false; state.asText = false;
+  el("q").value = "";
+  [...el("fields").children].forEach((c, j) => c.setAttribute("aria-pressed", j === i));
+  runSearch();
+});
+
+async function search(term) {
+  const v = (term ?? el("q").value).trim();
+  if (!v) return;
+  el("q").value = v;
+  state.q = v; state.alt = v; state.typed = true; state.asText = false;
+  [...el("fields").children].forEach(c => c.setAttribute("aria-pressed", false));
+  recents = [v, ...recents.filter(r => r !== v)].slice(0, 8);
+  await store("radar:recents", recents);
+  renderRecents();
+  runSearch();
+}
+el("go").addEventListener("click", () => search());
+el("q").addEventListener("keydown", e => { if (e.key === "Enter") search(); });
+el("recents").addEventListener("click", e => {
+  const b = e.target.closest(".chip"); if (b) search(recents[+b.dataset.r]);
+});
+el("clear-recents").addEventListener("click", async () => { recents = []; await store("radar:recents", recents); renderRecents(); });
+
+["days", "src", "sort"].forEach(k => el(k).addEventListener("change", e => {
+  state[k] = k === "days" ? +e.target.value : e.target.value;
+  runSearch();
+}));
+
+el("results").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-act]"); if (!btn) return;
+  const act = btn.dataset.act;
+
+  if (act === "astext")   { state.asText = true;  return runSearch(); }
+  if (act === "asauthor") { state.asText = false; return runSearch(); }
+  if (act === "more")     { state.page += 1; return runSearch({ append: true }); }
+
+  const art = btn.closest(".entry");
+  if (act === "abs") {
+    const a = art.querySelector(".abstract");
+    a.classList.toggle("open");
+    btn.textContent = a.classList.contains("open") ? "Hide abstract" : "Read abstract";
+  } else {
+    const id = art.dataset.id, idx = saved.findIndex(s => s.id === id);
+    if (idx > -1) saved.splice(idx, 1);
+    else { const p = items.find(x => x.id === id); if (p) saved.push(p); }
+    await store("radar:saved", saved);
+    if (view === "saved") renderSaved();
+    else {
+      const now = saved.some(s => s.id === id);
+      btn.textContent = now ? "Remove from list" : "Save to list";
+      btn.classList.toggle("saved", now);
+    }
+  }
+});
+
+function setTab(v) {
+  view = v;
+  el("tab-feed").setAttribute("aria-selected", v === "feed");
+  el("tab-saved").setAttribute("aria-selected", v === "saved");
+  render();
+}
+el("tab-feed").addEventListener("click", () => setTab("feed"));
+el("tab-saved").addEventListener("click", () => setTab("saved"));
+
+(async () => {
+  saved = (await store("radar:saved")) || [];
+  recents = (await store("radar:recents")) || [];
+  renderRecents();
+  render();
+})();
+
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
