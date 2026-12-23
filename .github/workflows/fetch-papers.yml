@@ -1,0 +1,33 @@
+name: Fetch papers
+
+on:
+  schedule:
+    # 09:00 UTC daily — 3am Central, so it's ready before you wake up.
+    - cron: "0 9 * * *"
+  workflow_dispatch:        # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: write           # needed to commit data/papers.json back
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch papers from OpenAlex
+        env:
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+        run: python fetch.py
+
+      - name: Commit if anything changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/papers.json
+          git diff --staged --quiet || git commit -m "Papers: $(date -u +%Y-%m-%d)"
+          git push
