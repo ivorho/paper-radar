@@ -33,7 +33,11 @@ FIELDS = [
 ]
 
 WINDOW_DAYS = 30      # how far back each nightly run looks
-PER_FIELD = 50        # papers kept per field
+FETCH_PER_FIELD = 100 # papers requested per field per night (API max)
+VENUE_CAP = 10        # max papers from one journal per field per night, so a
+                      # bulk release (Zootaxa and friends) can't flood a field
+KEEP_PER_FIELD = 200  # papers retained per field in the file
+ABSTRACT_CHARS = 800  # abstracts trimmed to keep the file small to download
 OUT = pathlib.Path("data/papers.json")
 API = "https://api.openalex.org/works"
 
@@ -108,14 +112,28 @@ def fetch_field(name, topic_filter, api_key):
     ])
     params = {
         "filter": filters,
-        "per_page": str(PER_FIELD),
+        "per_page": str(FETCH_PER_FIELD),
         "sort": "publication_date:desc",
     }
     if api_key:
         params["api_key"] = api_key
     data = get_json(API + "?" + urllib.parse.urlencode(params))
-    papers = [normalize(w) for w in data.get("results", [])]
-    print(f"  {name}: {len(papers)} papers (of {data.get('meta', {}).get('count', 0)} matching)")
+
+    papers, per_venue, dropped = [], {}, 0
+    for w in data.get("results", []):
+        p = normalize(w)
+        key = (p["venue"] or "").lower()
+        if key:
+            per_venue[key] = per_venue.get(key, 0) + 1
+            if per_venue[key] > VENUE_CAP:
+                dropped += 1
+                continue
+        if len(p["abstract"]) > ABSTRACT_CHARS:
+            p["abstract"] = p["abstract"][:ABSTRACT_CHARS].rsplit(" ", 1)[0] + "…"
+        papers.append(p)
+
+    note = f", {dropped} over venue cap" if dropped else ""
+    print(f"  {name}: {len(papers)} kept of {data.get('meta', {}).get('count', 0)} matching{note}")
     return papers
 
 
@@ -124,25 +142,43 @@ def main():
     if not api_key:
         print("No OPENALEX_API_KEY set — running on the anonymous allowance.", file=sys.stderr)
 
-    # Carry forward the date each paper was first seen.
-    first_seen = {}
+    # Each night's results are merged into what is already on file rather than
+    # replacing it, so the file grows into a real archive of the window instead
+    # of only ever holding the newest handful.
+    previous = {}
     if OUT.exists():
         try:
             old = json.loads(OUT.read_text(encoding="utf-8"))
-            for papers in old.get("fields", {}).values():
-                for p in papers:
-                    if p.get("first_seen"):
-                        first_seen[p["id"]] = p["first_seen"]
+            previous = old.get("fields", {})
         except Exception as e:
             print(f"Could not read existing {OUT} ({e}) — starting fresh.", file=sys.stderr)
 
     today_iso = date.today().isoformat()
+    cutoff = (date.today() - timedelta(days=WINDOW_DAYS)).isoformat()
     fields = {}
+
     for name, topic_filter in FIELDS:
-        papers = fetch_field(name, topic_filter, api_key)
-        for p in papers:
-            p["first_seen"] = first_seen.get(p["id"], today_iso)
-        fields[name] = papers
+        fresh = fetch_field(name, topic_filter, api_key)
+
+        # A paper already on file keeps the date it was FIRST seen, so a paper
+        # that reappears in tonight's fetch is not falsely marked new.
+        was_seen = {p["id"]: p["first_seen"] for p in previous.get(name, []) if p.get("first_seen")}
+
+        merged, seen = [], set()
+        for p in fresh + previous.get(name, []):
+            if p["id"] in seen:
+                continue
+            if p.get("date") and p["date"] < cutoff:
+                continue                       # fell out of the window
+            seen.add(p["id"])
+            p["first_seen"] = was_seen.get(p["id"], today_iso)
+            merged.append(p)
+
+        merged.sort(key=lambda p: p.get("date") or "", reverse=True)
+        kept = merged[:KEEP_PER_FIELD]
+        added = sum(1 for p in kept if p["first_seen"] == today_iso)
+        print(f"    -> {len(kept)} on file ({added} new today)")
+        fields[name] = kept
         time.sleep(1)   # be a good citizen
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
