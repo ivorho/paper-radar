@@ -83,14 +83,31 @@
 
   .count {
     font-size: 12px; color: var(--ink-soft); padding-bottom: 12px;
-    border-bottom: 1px solid var(--rule); margin-bottom: 18px;
+    border-bottom: 1px solid var(--rule); margin: 0 0 18px;
     display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline;
   }
   .count b { color: var(--ink); font-weight: 600; }
+  .related {
+    font-size: 12px; color: var(--ink-soft); display: flex; flex-wrap: wrap;
+    gap: 6px; align-items: center; margin: -8px 0 20px;
+  }
+
+  /* topic tags: the classification OpenAlex assigns each paper */
+  .tag {
+    font: inherit; font-size: 11.5px; font-weight: 500; color: var(--accent);
+    background: rgba(47,111,94,.08); border: 0; border-radius: 999px;
+    padding: 2px 9px; cursor: pointer; text-align: left;
+  }
+  .tag:hover { background: rgba(47,111,94,.17); }
+  .new {
+    font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--flag);
+  }
+  .entry.is-new { border-left: 2px solid var(--flag); padding-left: 12px; margin-left: -14px; }
 
   .entry { border-top: 1px solid var(--rule); padding: 18px 0; }
   .entry:first-of-type { border-top: 0; padding-top: 0; }
-  .meta { font-size: 12px; color: var(--ink-soft); display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 5px; }
+  .meta { font-size: 12px; color: var(--ink-soft); display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 5px; align-items: baseline; }
   .cited { color: var(--flag); font-weight: 500; }
   .oa { color: var(--accent); font-weight: 500; }
   .entry h3 {
@@ -102,7 +119,7 @@
   .authors { font-size: 13.5px; color: var(--ink-soft); max-width: 70ch; margin-bottom: 8px; }
   .abstract { font-family: var(--serif); font-size: 16.5px; line-height: 1.6; max-width: 68ch; margin: 10px 0 0; display: none; }
   .abstract.open { display: block; }
-  .actions { display: flex; gap: 16px; align-items: center; }
+  .actions { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   .link { font-family: inherit; font-size: 13px; font-weight: 500; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
   .link:hover { text-decoration: underline; }
   .link.saved { color: var(--ink-soft); }
@@ -197,44 +214,59 @@
     <main id="results" aria-live="polite"></main>
   </div>
 
-  <p class="footer">Live results from <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>, falling back to <a href="https://europepmc.org" target="_blank" rel="noopener">Europe PMC</a>. Both cover journals, PubMed, and bioRxiv/medRxiv preprints.</p>
+  <p class="footer">Live results from <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>, falling back to <a href="https://europepmc.org" target="_blank" rel="noopener">Europe PMC</a>. Topic tags are OpenAlex's own classification of each paper.</p>
 </div>
 
 <script>
-/* Optional: put your email here. OpenAlex gives faster, more reliable
-   service to requests that identify themselves. Leave "" to stay anonymous. */
-const MAILTO = "";
+/* Free key from openalex.org/settings/api raises the daily limit tenfold.
+   Note: anything in this file is public once it's on GitHub Pages, so a key
+   here can be used by anyone who views the source. On the free tier that
+   only risks your daily allowance, not money. */
+const API_KEY = "";
 
-/* Broad starting points. Edit freely.
-   q  = Europe PMC query syntax (supports AND / OR / quotes)
-   alt = plain words, used for OpenAlex */
-const FIELDS = [
-  { name: "Anything new in bio", q: 'biology OR genomics OR "cell biology" OR molecular', alt: "biology" },
-  { name: "Genetics & genomics",  q: 'genomics OR genetics OR "gene regulation"',          alt: "genomics genetics" },
-  { name: "Neuroscience",         q: 'neuroscience OR neural OR brain',                     alt: "neuroscience" },
-  { name: "Immunology",           q: 'immunology OR immune OR "T cell"',                    alt: "immunology" },
-  { name: "Cancer",               q: 'cancer OR tumour OR tumor OR oncology',               alt: "cancer" },
-  { name: "Microbiology",         q: 'microbiology OR bacteria OR microbiome OR virus',     alt: "microbiology" },
-  { name: "Ecology & evolution",  q: 'ecology OR evolution OR biodiversity',                alt: "ecology evolution" },
-  { name: "Methods & tools",      q: '(method OR algorithm OR toolkit OR benchmark) AND biology', alt: "computational method biology" }
-];
-
-let state = {
-  q: FIELDS[0].q, alt: FIELDS[0].alt,
-  typed: false,      // text came from the search box, so try to match a person
-  asText: false,     // user overrode the author match
-  days: 30, src: "ALL", sort: "date",
-  page: 1
-};
-let view = "feed", saved = [], recents = [], items = [], matchedAuthor = null;
-let authorIds = [], total = 0, lastBackend = "";
+const OA = "https://api.openalex.org";
 const PER_PAGE = 50;
 
+/* Sidebar fields browse by OpenAlex's topic classification, not keywords.
+   IDs are Scopus ASJC codes, which OpenAlex uses for its fields and subfields.
+   A repeated key means AND: "Computational biology" = has a computer science
+   topic AND a biochemistry/genetics/molecular biology topic.
+   q is only used by the Europe PMC fallback. */
+const FIELDS = [
+  { name: "Anything new in bio",    filter: "topics.field.id:11|13|24|28",           q: 'biology OR genomics OR "cell biology" OR molecular' },
+  { name: "Computational biology",  filter: "topics.field.id:17,topics.field.id:13", q: '"computational biology" OR bioinformatics' },
+  { name: "Genetics & genomics",    filter: "topics.subfield.id:1311|1312",          q: 'genomics OR genetics OR "gene regulation"' },
+  { name: "Cell biology",           filter: "topics.subfield.id:1307",               q: '"cell biology"' },
+  { name: "Neuroscience",           filter: "topics.field.id:28",                    q: 'neuroscience OR neural OR brain' },
+  { name: "Immunology",             filter: "topics.subfield.id:2403",               q: 'immunology OR immune' },
+  { name: "Cancer",                 filter: "topics.subfield.id:1306|2730",          q: 'cancer OR tumor OR oncology' },
+  { name: "Microbiology",           filter: "topics.subfield.id:2404|2406",          q: 'microbiology OR bacteria OR virus' },
+  { name: "Ecology & evolution",    filter: "topics.subfield.id:1105",               q: 'ecology OR evolution' }
+];
+
+/* One of three things is being browsed at a time:
+   field  — a sidebar entry (index into FIELDS)
+   term   — text typed in the search box
+   topic  — a topic tag someone clicked; prev remembers where they came from */
+let state = {
+  field: 0, term: null, topic: null, prev: null, asText: false,
+  days: 30, src: "ALL", sort: "date", page: 1
+};
+let view = "feed", saved = [], recents = [], items = [], total = 0;
+let matchedAuthor = null, relatedTopics = [], lastHadAuthors = false;
+
+/* The nightly GitHub Action writes data/papers.json. Browsing a field reads
+   that file: no API call, instant, and works when OpenAlex is down or the
+   daily allowance is gone. Typed searches still go live. */
+let cache = null;          // parsed papers.json, or null if not there yet
+let lastVisit = null;      // ISO date of the previous visit, for marking what's new
+
 const el = id => document.getElementById(id);
+const enc = encodeURIComponent;
 const esc = s => (s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const today = () => new Date().toISOString().slice(0, 10);
 const sinceDate = days => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
-const oaKey = () => MAILTO ? `&mailto=${encodeURIComponent(MAILTO)}` : "";
+const shortId = url => (url || "").split("/").pop();
 
 /* ---------- storage: artifact sandbox, then browser, then memory ---------- */
 async function store(key, value) {
@@ -247,10 +279,51 @@ async function store(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
 }
 
-/* ---------- author resolution ----------
-   OpenAlex filters can't do substring matching on names, so a name search has
-   to happen in two steps, the way PubMed does it: find the person, then fetch
-   their works by ID. "Lemmon", "Alan Lemmon" and "Alan R Lemmon" all resolve. */
+/* ---------- nightly file ---------- */
+async function loadCache() {
+  try {
+    const res = await fetch("data/papers.json", { cache: "no-cache" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.fields ? data : null;
+  } catch { return null; }
+}
+
+/* Papers first seen after the previous visit are flagged as new. */
+function markNew(papers) {
+  if (!lastVisit) return papers;
+  return papers.map(p => ({ ...p, isNew: p.first_seen && p.first_seen > lastVisit }));
+}
+
+function fromCache() {
+  if (!cache || state.topic || state.field === null) return null;
+  const papers = cache.fields[FIELDS[state.field].name];
+  if (!papers || !papers.length) return null;
+
+  let out = markNew(papers);
+  // The dropdowns still apply, just against the cached set.
+  const since = sinceDate(state.days);
+  out = out.filter(p => !p.date || p.date >= since);
+  if (state.src === "PPR") out = out.filter(p => p.venue === "Preprint" || /bioRxiv|medRxiv|arXiv/i.test(p.venue));
+  else if (state.src === "MED") out = out.filter(p => p.venue && !/^Preprint$|bioRxiv|medRxiv|arXiv/i.test(p.venue));
+  if (state.sort === "cited" || state.sort === "relevance") out = [...out].sort((a, b) => b.cited - a.cited);
+  else out = [...out].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+
+  return { items: out, total: out.length, cached: true };
+}
+
+/* ---------- OpenAlex ---------- */
+async function oaGet(path) {
+  const res = await fetch(OA + path + (API_KEY ? `&api_key=${enc(API_KEY)}` : ""));
+  if (res.status === 429) {
+    const e = new Error("OpenAlex daily limit reached");
+    e.limit = true;
+    throw e;
+  }
+  if (!res.ok) throw new Error("OpenAlex returned " + res.status);
+  return res.json();
+}
+
 function looksLikeName(term, displayName) {
   const words = term.toLowerCase().split(/\s+/).filter(w => w.length > 1);
   if (!words.length || words.length > 4) return false;
@@ -258,18 +331,24 @@ function looksLikeName(term, displayName) {
   return words.every(w => name.includes(w));
 }
 
-async function resolveAuthors(term) {
-  try {
-    const res = await fetch(`https://api.openalex.org/authors?search=${encodeURIComponent(term)}&per_page=10${oaKey()}`);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (data.results || [])
-      .filter(a => a.works_count > 0 && looksLikeName(term, a.display_name))
-      .slice(0, 6);
-  } catch { return []; }
+/* A typed term is checked against people and topics in parallel. Results are
+   cached per term, so changing the date or sort only costs one more call. */
+const resolved = new Map();
+async function resolveTerm(term) {
+  if (resolved.has(term)) return resolved.get(term);
+  const soft = e => { if (e.limit) throw e; return { results: [] }; };
+  const [a, t] = await Promise.all([
+    oaGet(`/authors?search=${enc(term)}&per_page=10`).catch(soft),
+    oaGet(`/topics?search=${enc(term)}&per_page=5`).catch(soft)
+  ]);
+  const r = {
+    authors: (a.results || []).filter(x => x.works_count > 0 && looksLikeName(term, x.display_name)).slice(0, 6),
+    topics: (t.results || []).slice(0, 4).map(x => ({ id: shortId(x.id), name: x.display_name }))
+  };
+  resolved.set(term, r);
+  return r;
 }
 
-/* ---------- backend 1: OpenAlex ---------- */
 function unpackAbstract(inv) {
   if (!inv) return "";
   const words = [];
@@ -278,32 +357,33 @@ function unpackAbstract(inv) {
 }
 
 function baseFilters() {
-  // Both ends of the date range are bounded. Without an upper bound, records
-  // carrying bogus future dates sort straight to the top of "newest first".
+  // Bounded at today: records with bogus future dates otherwise top "newest first".
   const f = [`from_publication_date:${sinceDate(state.days)}`, `to_publication_date:${today()}`];
   if (state.src === "PPR") f.push("type:preprint");
   else if (state.src === "MED") f.push("type:article");
-  else f.push("type:article|preprint");   // keeps out theses, datasets, repository deposits
+  else f.push("type:article|preprint");
+  // Drops Zenodo-style data deposits and repository records, which OpenAlex
+  // also types as "article" but which carry no version. Verified against the
+  // live API: removes ~10% junk, keeps bioRxiv/medRxiv preprints.
+  f.push("primary_location.version:submittedVersion|acceptedVersion|publishedVersion");
   return f;
 }
 
-async function openAlexWorks(extraFilter) {
+async function openAlexWorks({ filter = null, search = null } = {}) {
   const filters = baseFilters();
-  if (extraFilter) filters.push(extraFilter);
-  const sort = { date: "publication_date:desc", cited: "cited_by_count:desc", relevance: "" }[state.sort];
+  if (filter) filters.push(filter);
 
-  let url = "https://api.openalex.org/works?"
-          + (extraFilter ? "" : `search=${encodeURIComponent(state.alt)}&`)
-          + `filter=${encodeURIComponent(filters.join(","))}&per_page=${PER_PAGE}&page=${state.page}`;
-  if (sort) url += `&sort=${encodeURIComponent(sort)}`;
-  url += oaKey();
+  // Relevance only exists for text searches; when browsing, "best match" means most cited.
+  let sort = { date: "publication_date:desc", cited: "cited_by_count:desc", relevance: "" }[state.sort];
+  if (!search && state.sort === "relevance") sort = "cited_by_count:desc";
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("OpenAlex returned " + res.status);
-  const data = await res.json();
-  const total = data.meta?.count ?? 0;
+  let path = "/works?" + (search ? `search=${enc(search)}&` : "")
+           + `filter=${enc(filters.join(","))}&per_page=${PER_PAGE}&page=${state.page}`;
+  if (sort) path += `&sort=${enc(sort)}`;
+
+  const data = await oaGet(path);
   const items = (data.results || []).map(w => ({
-    id: "OA:" + (w.id || "").split("/").pop(),
+    id: "OA:" + shortId(w.id),
     title: (w.display_name || "Untitled").replace(/\.$/, ""),
     authors: (w.authorships || []).slice(0, 15).map(a => a.author?.display_name).filter(Boolean).join(", "),
     venue: w.primary_location?.source?.display_name || (w.type === "preprint" ? "Preprint" : ""),
@@ -311,45 +391,50 @@ async function openAlexWorks(extraFilter) {
     cited: w.cited_by_count || 0,
     oa: !!w.open_access?.is_oa,
     abstract: unpackAbstract(w.abstract_inverted_index),
-    url: w.doi || w.primary_location?.landing_page_url || w.id
+    url: w.doi || w.primary_location?.landing_page_url || w.id,
+    topicId: w.primary_topic ? shortId(w.primary_topic.id) : "",
+    topicName: w.primary_topic?.display_name || ""
   }));
-  return { items, total };
+  return { items, total: data.meta?.count ?? 0 };
 }
 
 async function fetchOpenAlex() {
-  if (state.page === 1) matchedAuthor = null;
-  if (state.typed && !state.asText) {
-    // On later pages, keep whichever interpretation page 1 settled on.
-    const authors = authorIds.length ? null : await resolveAuthors(state.alt);
-    if (authors && authors.length) {
-      authorIds = authors.map(a => (a.id || "").split("/").pop());
-      matchedAuthor = authors[0].display_name;
-    }
-    if (authorIds.length) {
-      const res = await openAlexWorks(`authorships.author.id:${authorIds.join("|")}`);
-      if (res.items.length || state.page > 1) return res;
-      authorIds = []; matchedAuthor = null;   // person exists but no papers in range
+  if (state.topic) return openAlexWorks({ filter: `topics.id:${state.topic.id}` });
+  if (state.field !== null) return openAlexWorks({ filter: FIELDS[state.field].filter });
+
+  const r = await resolveTerm(state.term);
+  relatedTopics = r.topics;
+  lastHadAuthors = r.authors.length > 0;
+
+  if (!state.asText && r.authors.length) {
+    const ids = r.authors.map(a => shortId(a.id)).join("|");
+    const res = await openAlexWorks({ filter: `authorships.author.id:${ids}` });
+    if (res.items.length || state.page > 1) {
+      matchedAuthor = r.authors[0].display_name;
+      return res;
     }
   }
-  return openAlexWorks();
+  return openAlexWorks({ search: state.term });
 }
 
-/* ---------- backend 2: Europe PMC ---------- */
+/* ---------- Europe PMC (fallback) ---------- */
 async function fetchEuropePMC() {
-  const plain = state.q.replace(/"/g, "").trim();
-  let q = (state.typed && !state.asText) ? `((${plain}) OR AUTH:"${plain}")` : `(${state.q})`;
+  const typed = state.term && !state.topic && state.field === null;
+  const text = state.topic ? `"${state.topic.name}"` : state.field !== null ? FIELDS[state.field].q : state.term;
+  const plain = text.replace(/"/g, "").trim();
+
+  let q = (typed && !state.asText) ? `((${plain}) OR AUTH:"${plain}")` : `(${text})`;
   q += ` AND FIRST_PDATE:[${sinceDate(state.days)} TO ${today()}]`;
   if (state.src !== "ALL") q += ` AND SRC:${state.src}`;
   const sort = { date: "P_PDATE_D desc", cited: "CITED desc", relevance: "" }[state.sort];
 
-  let url = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}`
+  let url = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${enc(q)}`
           + `&format=json&pageSize=${PER_PAGE}&page=${state.page}&resultType=core`;
-  if (sort) url += `&sort=${encodeURIComponent(sort)}`;
+  if (sort) url += `&sort=${enc(sort)}`;
 
   const res = await fetch(url);
   if (!res.ok) throw new Error("Europe PMC returned " + res.status);
   const data = await res.json();
-  const total = data.hitCount ?? 0;
   const items = (data.resultList?.result || []).map(p => ({
     id: (p.source || "") + ":" + (p.id || p.doi),
     title: (p.title || "Untitled").replace(/\.$/, ""),
@@ -359,19 +444,26 @@ async function fetchEuropePMC() {
     cited: p.citedByCount || 0,
     oa: p.isOpenAccess === "Y",
     abstract: p.abstractText ? p.abstractText.replace(/<[^>]+>/g, "") : "",
-    url: p.doi ? "https://doi.org/" + p.doi : `https://europepmc.org/article/${p.source}/${p.id}`
+    url: p.doi ? "https://doi.org/" + p.doi : `https://europepmc.org/article/${p.source}/${p.id}`,
+    topicId: "", topicName: ""
   }));
-  return { items, total };
+  return { items, total: data.hitCount ?? 0 };
 }
 
 /* ---------- rendering ---------- */
+function tagHTML(id, name) {
+  return `<button class="tag" data-act="topic" data-id="${esc(id)}" data-name="${esc(name)}">${esc(name)}</button>`;
+}
+
 function entryHTML(p) {
   const isSaved = saved.some(s => s.id === p.id);
-  const bits = [p.venue, p.date].filter(Boolean).map(esc);
+  const bits = [p.venue, p.date].filter(Boolean).map(b => `<span>${esc(b)}</span>`);
+  if (p.isNew) bits.unshift('<span class="new">new</span>');
   if (p.cited > 0) bits.push(`<span class="cited">${p.cited} citation${p.cited === 1 ? "" : "s"}</span>`);
   if (p.oa) bits.push('<span class="oa">open access</span>');
-  return `<article class="entry" data-id="${esc(p.id)}">
-    <div class="meta">${bits.map(b => `<span>${b}</span>`).join("")}</div>
+  if (p.topicId) bits.push(tagHTML(p.topicId, p.topicName));
+  return `<article class="entry${p.isNew ? " is-new" : ""}" data-id="${esc(p.id)}">
+    <div class="meta">${bits.join("")}</div>
     <h3><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a></h3>
     <div class="authors">${esc(p.authors)}</div>
     <div class="actions">
@@ -382,18 +474,49 @@ function entryHTML(p) {
   </article>`;
 }
 
+function backLabel() {
+  const p = state.prev;
+  if (!p) return "back";
+  if (p.term) return `back to “${p.term}”`;
+  if (p.field !== null) return `back to ${FIELDS[p.field].name}`;
+  return "back";
+}
+
+function ago(iso) {
+  const h = (Date.now() - new Date(iso)) / 3.6e6;
+  if (h < 1.5) return "just now";
+  if (h < 24) return `${Math.round(h)}h ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "yesterday" : `${d} days ago`;
+}
+
 function countHTML(shown, source) {
-  const t = total.toLocaleString();
-  let line = total > shown
-    ? `<span><b>${t}</b> results · showing ${shown} · ${source}</span>`
-    : `<span>${shown} result${shown === 1 ? "" : "s"} · ${source}</span>`;
-  if (matchedAuthor) {
+  const head = total > shown
+    ? `<b>${total.toLocaleString()}</b> results · showing ${shown}`
+    : `${shown} result${shown === 1 ? "" : "s"}`;
+  const label = source === "nightly" && cache
+    ? `updated ${ago(cache.generated)}`
+    : source;
+  let line = `<span>${head} · ${label}</span>`;
+
+  const fresh = items.filter(p => p.isNew).length;
+  if (fresh) line += `<span class="new">${fresh} new since your last visit</span>`;
+
+  if (state.topic) {
+    line += `<span>tagged <b>${esc(state.topic.name)}</b></span>`
+          + `<button class="link small" data-act="untopic">${esc(backLabel())}</button>`;
+  } else if (matchedAuthor) {
     line += `<span>papers by <b>${esc(matchedAuthor)}</b></span>`
           + '<button class="link small" data-act="astext">search as words instead</button>';
-  } else if (state.asText) {
+  } else if (state.asText && lastHadAuthors) {
     line += '<button class="link small" data-act="asauthor">search as an author instead</button>';
   }
-  return `<p class="count">${line}</p>`;
+
+  let html = `<p class="count">${line}</p>`;
+  if (!state.topic && !matchedAuthor && relatedTopics.length) {
+    html += `<p class="related"><span>Or browse the topic:</span>${relatedTopics.map(t => tagHTML(t.id, t.name)).join("")}</p>`;
+  }
+  return html;
 }
 
 function moreHTML() {
@@ -408,8 +531,22 @@ async function runSearch({ append = false } = {}) {
     if (b) { b.disabled = true; b.textContent = "Loading…"; }
   } else {
     state.page = 1;
-    authorIds = [];
     el("results").innerHTML = '<p class="count">Searching…</p>';
+  }
+  matchedAuthor = null;
+  relatedTopics = [];
+
+  // A field browse is served from the nightly file when there is one.
+  if (!append) {
+    const c = fromCache();
+    if (c) {
+      total = c.total;
+      items = c.items;
+      el("results").innerHTML = items.length
+        ? countHTML(items.length, "nightly") + items.map(entryHTML).join("")
+        : countHTML(0, "nightly") + '<p class="note">Nothing in the latest nightly fetch for that window. Widen the time window, or search live above.</p>';
+      return;
+    }
   }
 
   let firstError = null;
@@ -417,7 +554,6 @@ async function runSearch({ append = false } = {}) {
     try {
       const res = await fn();
       total = res.total;
-      lastBackend = name;
       items = append ? items.concat(res.items) : res.items;
       el("results").innerHTML = items.length
         ? countHTML(items.length, name) + items.map(entryHTML).join("") + moreHTML()
@@ -428,11 +564,20 @@ async function runSearch({ append = false } = {}) {
     }
   }
 
-  el("results").innerHTML = `<p class="note">Neither index could be reached from this page.
-    If you are viewing this file inside a preview or sandbox, outside requests are blocked there —
-    serve the folder with <code>python3 -m http.server 8000</code> and open
-    <code>localhost:8000</code> instead. Otherwise check your connection or any blocker extension.
-    <br><br>Details: ${esc(String(firstError?.message || firstError))}</p>`;
+  el("results").innerHTML = firstError?.limit
+    ? `<p class="note">You've used today's free OpenAlex allowance. It resets at midnight UTC.
+       A <b>free API key</b> raises the limit tenfold — make an account at openalex.org, copy the key
+       from Settings → API, and paste it into the <code>API_KEY</code> line at the top of the script.</p>`
+    : `<p class="note">Neither index could be reached from this page.
+       If you are viewing this file inside a preview or sandbox, outside requests are blocked there —
+       serve the folder with <code>python3 -m http.server 8000</code> and open
+       <code>localhost:8000</code> instead. Otherwise check your connection or any blocker extension.
+       <br><br>Details: ${esc(String(firstError?.message || firstError))}</p>`;
+}
+
+function syncChips() {
+  [...el("fields").children].forEach((c, j) =>
+    c.setAttribute("aria-pressed", !state.topic && state.field === j));
 }
 
 function renderRecents() {
@@ -460,10 +605,9 @@ el("fields").innerHTML = FIELDS.map((f, i) =>
 
 el("fields").addEventListener("click", e => {
   const b = e.target.closest(".chip"); if (!b) return;
-  const i = +b.dataset.i;
-  state.q = FIELDS[i].q; state.alt = FIELDS[i].alt; state.typed = false; state.asText = false;
+  Object.assign(state, { field: +b.dataset.i, term: null, topic: null, prev: null, asText: false });
   el("q").value = "";
-  [...el("fields").children].forEach((c, j) => c.setAttribute("aria-pressed", j === i));
+  syncChips();
   runSearch();
 });
 
@@ -471,8 +615,8 @@ async function search(term) {
   const v = (term ?? el("q").value).trim();
   if (!v) return;
   el("q").value = v;
-  state.q = v; state.alt = v; state.typed = true; state.asText = false;
-  [...el("fields").children].forEach(c => c.setAttribute("aria-pressed", false));
+  Object.assign(state, { field: null, term: v, topic: null, prev: null, asText: false });
+  syncChips();
   recents = [v, ...recents.filter(r => r !== v)].slice(0, 8);
   await store("radar:recents", recents);
   renderRecents();
@@ -498,12 +642,27 @@ el("results").addEventListener("click", async e => {
   if (act === "asauthor") { state.asText = false; return runSearch(); }
   if (act === "more")     { state.page += 1; return runSearch({ append: true }); }
 
+  if (act === "topic") {
+    if (!state.topic) state.prev = { field: state.field, term: state.term, asText: state.asText };
+    state.topic = { id: btn.dataset.id, name: btn.dataset.name };
+    syncChips();
+    window.scrollTo({ top: 0 });
+    return view === "saved" ? setTab("feed") : runSearch();
+  }
+  if (act === "untopic") {
+    const p = state.prev || { field: 0, term: null, asText: false };
+    Object.assign(state, p, { topic: null, prev: null });
+    el("q").value = state.term || "";
+    syncChips();
+    return runSearch();
+  }
+
   const art = btn.closest(".entry");
   if (act === "abs") {
     const a = art.querySelector(".abstract");
     a.classList.toggle("open");
     btn.textContent = a.classList.contains("open") ? "Hide abstract" : "Read abstract";
-  } else {
+  } else if (act === "save") {
     const id = art.dataset.id, idx = saved.findIndex(s => s.id === id);
     if (idx > -1) saved.splice(idx, 1);
     else { const p = items.find(x => x.id === id); if (p) saved.push(p); }
@@ -527,10 +686,16 @@ el("tab-feed").addEventListener("click", () => setTab("feed"));
 el("tab-saved").addEventListener("click", () => setTab("saved"));
 
 (async () => {
-  saved = (await store("radar:saved")) || [];
-  recents = (await store("radar:recents")) || [];
+  [saved, recents, lastVisit, cache] = await Promise.all([
+    store("radar:saved").then(v => v || []),
+    store("radar:recents").then(v => v || []),
+    store("radar:lastVisit"),
+    loadCache()
+  ]);
   renderRecents();
   render();
+  // Stamp this visit after rendering, so this run still shows what was new.
+  store("radar:lastVisit", new Date().toISOString().slice(0, 10));
 })();
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
